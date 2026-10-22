@@ -56,7 +56,9 @@ class ApiQualityTests {
                 .andExpect(jsonPath("$.password").doesNotExist());
         alice = users.findByEmail("alice@example.test").orElseThrow();
         token = "Bearer " + jwt.generateToken(alice.getEmail());
-        categoryId = categories.findAllByUserId(alice.getId()).getFirst().getId();
+        categoryId = categories.findAllByUserId(alice.getId()).stream()
+                .filter(category -> category.getType() == TransactionType.EXPENSE)
+                .findFirst().orElseThrow().getId();
     }
 
     @Test
@@ -213,6 +215,36 @@ class ApiQualityTests {
         validation("/api/categories", Map.of("name", "Test"), "type");
         assertEquals(1, transactions.count());
         assertEquals(1, budgets.count());
+    }
+
+    @Test
+    void transactionDatesAllowPastAndTodayButRejectFutureOnCreateAndUpdate() throws Exception {
+        java.time.LocalDate today = java.time.LocalDate.now();
+        for (var allowed : List.of(today.minusDays(1), today)) {
+            var body = new HashMap<String, Object>(Map.of("amount", 10, "type", "EXPENSE",
+                    "date", allowed.toString(), "category", Map.of("id", categoryId)));
+            String response = postJson("/api/transactions", body).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.date").value(allowed.toString()))
+                    .andReturn().getResponse().getContentAsString();
+            Number id = com.jayway.jsonpath.JsonPath.read(response, "$.id");
+            for (var future : List.of(today.plusDays(1), today.plusYears(1))) {
+                body.put("date", future.toString());
+                for (var request : List.of(post("/api/transactions"), put("/api/transactions/" + id))) {
+                    mvc.perform(request.header("Authorization", token).contentType("application/json")
+                                    .content(json.writeValueAsString(body)))
+                            .andExpect(status().isBadRequest())
+                            .andExpect(jsonPath("$.errors.date").value("Transaction date cannot be in the future. Choose today or an earlier date."));
+                }
+                assertEquals(allowed, transactions.findById(id.longValue()).orElseThrow().getDate());
+            }
+            for (var date : List.of(today.minusDays(2), today)) {
+                body.put("date", date.toString());
+                mvc.perform(put("/api/transactions/" + id).header("Authorization", token)
+                                .contentType("application/json").content(json.writeValueAsString(body)))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.date").value(date.toString()));
+            }
+        }
+        assertEquals(2, transactions.count());
     }
 
     @Test

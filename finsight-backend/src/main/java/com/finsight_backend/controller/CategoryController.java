@@ -24,7 +24,17 @@ public class CategoryController {
     }
 
     @GetMapping
-    public List<Category> getAllCategories() {
-        return categoryService.getAllCategories();
+    public List<Category> getAllCategories(@RequestParam(defaultValue = "false") boolean includeArchived) {
+        return categoryService.getAllCategories(includeArchived);
+    }
+
+    @PutMapping("/{id}")
+    public Category updateCategory(@PathVariable Long id, @Valid @RequestBody CategoryRequest request) {
+        return categoryService.updateCategory(id, request);
+    }
+
+    @PatchMapping("/{id}/archive")
+    public Category archiveCategory(@PathVariable Long id) {
+        return categoryService.archiveCategory(id);
     }
 }

@@ -1,0 +1,2 @@
+import { Card, Tag } from 'antd'
+export default function PlaceholderPage({ title, description }: { title: string; description: string }) { return <><span className="eyebrow">YOUR FINSIGHT WORKSPACE</span><h1>{title}</h1><Card className="placeholder-card"><Tag color="green">Coming next</Tag><h2>{description}</h2><p>You?re signed in. This space is ready for the next stage of FinSight.</p></Card></> }

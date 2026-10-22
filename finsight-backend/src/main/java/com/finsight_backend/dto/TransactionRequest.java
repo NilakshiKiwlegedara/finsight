@@ -9,6 +9,6 @@ import java.time.LocalDate;
 public record TransactionRequest(
         @NotNull @Positive @Digits(integer = 10, fraction = 2) BigDecimal amount,
         @NotNull TransactionType type,
-        @NotNull LocalDate date,
+        @NotNull @PastOrPresent(message = "Transaction date cannot be in the future. Choose today or an earlier date.") LocalDate date,
         @Size(max = 255) String description,
         @NotNull @Valid CategoryReference category) {}

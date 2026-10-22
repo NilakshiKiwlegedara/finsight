@@ -1,6 +1,8 @@
 package com.finsight_backend.service;
 
 import com.finsight_backend.entity.Budget;
+import com.finsight_backend.entity.Category;
+import com.finsight_backend.enums.TransactionType;
 import com.finsight_backend.dto.BudgetRequest;
 import com.finsight_backend.repository.BudgetRepository;
 import org.springframework.stereotype.Service;
@@ -30,7 +32,7 @@ public class BudgetService {
         created.setMonth(budget.month());
         created.setYear(budget.year());
         created.setUser(currentUserService.getCurrentUser());
-        created.setCategory(categoryService.getCategoryById(budget.category() == null ? null : budget.category().id()));
+        created.setCategory(budgetCategory(budget));
         return budgetRepository.save(created);
     }
 
@@ -48,11 +50,12 @@ public class BudgetService {
     public Budget updateBudget(Long id, BudgetRequest updatedBudget) {
 
         Budget existingBudget = getBudgetById(id);
+        var category = budgetCategory(updatedBudget);
 
         existingBudget.setAmount(updatedBudget.amount());
         existingBudget.setMonth(updatedBudget.month());
         existingBudget.setYear(updatedBudget.year());
-        existingBudget.setCategory(categoryService.getCategoryById(updatedBudget.category() == null ? null : updatedBudget.category().id()));
+        existingBudget.setCategory(category);
 
         return budgetRepository.save(existingBudget);
     }
@@ -60,5 +63,14 @@ public class BudgetService {
     public void deleteBudget(Long id) {
         Budget budget = getBudgetById(id);
         budgetRepository.delete(budget);
+    }
+
+    private Category budgetCategory(BudgetRequest request) {
+        // Unlike transaction edits, budget edits must always select an active category.
+        Category category = categoryService.getCategoryForWrite(request.category() == null ? null : request.category().id(), null);
+        if (category.getType() != TransactionType.EXPENSE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Budgets require an active Expense category. Income categories cannot be used.");
+        }
+        return category;
     }
 }

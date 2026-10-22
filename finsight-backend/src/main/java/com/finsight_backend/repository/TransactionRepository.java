@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Optional;
 
 public interface TransactionRepository extends JpaRepository<Transaction, Long> {
+    boolean existsByCategoryId(Long categoryId);
     List<Transaction> findAllByUserId(Long userId);
     Optional<Transaction> findByIdAndUserId(Long id, Long userId);
 

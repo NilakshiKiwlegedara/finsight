@@ -28,6 +28,7 @@ class UserOwnershipTests {
     @Autowired TransactionRepository transactions;
     @Autowired BudgetRepository budgets;
     @Autowired JwtService jwt;
+    @Autowired com.finsight_backend.service.DefaultCategoryService defaults;
     private MockMvc mvc;
     private User alice, bob;
     private Category aliceCategory, bobCategory, legacyCategory;
@@ -56,6 +57,191 @@ class UserOwnershipTests {
         bobToken = "Bearer " + jwt.generateToken(bob.getEmail());
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean(FilterChainProxy.class)).build();
+    }
+
+    @Test
+    void profileRequiresAuthenticationAndReturnsOnlySafeCurrentUserFields() throws Exception {
+        mvc.perform(get("/api/profile")).andExpect(status().isUnauthorized());
+        mvc.perform(put("/api/profile").contentType("application/json").content("{\"name\":\"Name\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/profile").header("Authorization", aliceToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.email").value(alice.getEmail()))
+                .andExpect(jsonPath("$.name").value(alice.getName()))
+                .andExpect(jsonPath("$.password").doesNotExist()).andExpect(jsonPath("$.id").doesNotExist());
+        mvc.perform(get("/api/profile").header("Authorization", bobToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.email").value(bob.getEmail()));
+    }
+
+    @Test
+    void profileUpdatesOnlyJwtUsersNameAndValidatesInput() throws Exception {
+        String originalPassword = alice.getPassword();
+        String bobName = bob.getName();
+        mvc.perform(put("/api/profile").header("Authorization", aliceToken).contentType("application/json")
+                        .content("{\"name\":\"  Alice Updated  \",\"id\":" + bob.getId()
+                                + ",\"email\":\"changed@example.test\",\"password\":\"changed\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Alice Updated"))
+                .andExpect(jsonPath("$.email").value(alice.getEmail()));
+        User updated = users.findById(alice.getId()).orElseThrow();
+        assertEquals(originalPassword, updated.getPassword());
+        assertEquals(alice.getEmail(), updated.getEmail());
+        assertEquals(bobName, users.findById(bob.getId()).orElseThrow().getName());
+        mvc.perform(get("/api/profile").header("Authorization", aliceToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Alice Updated"));
+        for (String body : new String[]{"{}", "{\"name\":null}", "{\"name\":\"   \"}", "{\"name\":\"" + "a".repeat(256) + "\"}"}) {
+            mvc.perform(put("/api/profile").header("Authorization", aliceToken).contentType("application/json").content(body))
+                    .andExpect(status().isBadRequest());
+        }
+        assertEquals("Alice Updated", users.findById(alice.getId()).orElseThrow().getName());
+    }
+
+    @Test
+    void budgetsRequireActiveExpenseCategoriesOnCreateAndUpdateWithoutChangingHistory() throws Exception {
+        Category income = category(alice, "Part-Time Business");
+        income.setType(TransactionType.INCOME);
+        income = categories.save(income);
+        Category archived = category(alice, "Old expense");
+        archived.setArchived(true);
+        archived = categories.save(archived);
+        Budget historicalIncome = budget(alice, income);
+        Budget historicalArchived = budget(alice, archived);
+        long count = budgets.count();
+        for (Category invalid : new Category[]{income, archived}) {
+            for (var request : new org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder[]{
+                    post("/api/budgets"), put("/api/budgets/" + aliceBudget.getId())}) {
+                mvc.perform(request.header("Authorization", aliceToken).contentType("application/json")
+                                .content(budgetBody(invalid.getId())))
+                        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").isString());
+            }
+        }
+        for (Budget historical : new Budget[]{historicalIncome, historicalArchived}) {
+            mvc.perform(get("/api/budgets/" + historical.getId()).header("Authorization", aliceToken))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.category.id").value(historical.getCategory().getId()));
+            mvc.perform(put("/api/budgets/" + historical.getId()).header("Authorization", aliceToken)
+                            .contentType("application/json").content(budgetBody(historical.getCategory().getId())))
+                    .andExpect(status().isBadRequest());
+            assertEquals(historical.getCategory().getId(), budgets.findById(historical.getId()).orElseThrow().getCategory().getId());
+        }
+        assertEquals(count, budgets.count());
+        assertEquals(aliceCategory.getId(), budgets.findById(aliceBudget.getId()).orElseThrow().getCategory().getId());
+        mvc.perform(post("/api/budgets").header("Authorization", aliceToken)
+                        .contentType("application/json").content(budgetBody(aliceCategory.getId())))
+                .andExpect(status().isOk());
+        mvc.perform(put("/api/budgets/" + historicalIncome.getId()).header("Authorization", aliceToken)
+                        .contentType("application/json").content(budgetBody(aliceCategory.getId())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.category.type").value("EXPENSE"));
+    }
+
+    @Test
+    void allSixDefaultsAreProtectedAndForeignCategoryWritesAreHidden() throws Exception {
+        defaults.createForUser(alice);
+        var protectedCategories = categories.findAllByUserId(alice.getId()).stream().filter(Category::isDefault).toList();
+        assertEquals(6, protectedCategories.size());
+        for (Category category : protectedCategories) {
+            mvc.perform(put("/api/categories/" + category.getId()).header("Authorization", aliceToken)
+                            .contentType("application/json").content("{\"name\":\"Changed\",\"type\":\"EXPENSE\"}"))
+                    .andExpect(status().isForbidden());
+            mvc.perform(patch("/api/categories/" + category.getId() + "/archive").header("Authorization", aliceToken))
+                    .andExpect(status().isForbidden());
+            mvc.perform(delete("/api/categories/" + category.getId()).header("Authorization", aliceToken))
+                    .andExpect(status().isMethodNotAllowed());
+            assertFalse(categories.findById(category.getId()).orElseThrow().isArchived());
+        }
+        for (Long id : new Long[]{bobCategory.getId(), legacyCategory.getId(), Long.MAX_VALUE}) {
+            mvc.perform(put("/api/categories/" + id).header("Authorization", aliceToken)
+                            .contentType("application/json").content("{\"name\":\"Changed\",\"type\":\"EXPENSE\"}"))
+                    .andExpect(status().isNotFound());
+            mvc.perform(patch("/api/categories/" + id + "/archive").header("Authorization", aliceToken))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    void archivingPreservesHistoryRejectsNewReferencesAndAllowsRetainingOldReferences() throws Exception {
+        mvc.perform(patch("/api/categories/" + aliceCategory.getId() + "/archive").header("Authorization", aliceToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.archived").value(true));
+        mvc.perform(get("/api/categories").header("Authorization", aliceToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/categories?includeArchived=true").header("Authorization", aliceToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].archived").value(true));
+        for (String resource : new String[]{"transactions", "budgets"}) {
+            String body = resource.equals("transactions") ? transactionBody(aliceCategory.getId()) : budgetBody(aliceCategory.getId());
+            Long id = resource.equals("transactions") ? aliceTransaction.getId() : aliceBudget.getId();
+            mvc.perform(post("/api/" + resource).header("Authorization", aliceToken).contentType("application/json").content(body))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(get("/api/" + resource + "/" + id).header("Authorization", aliceToken))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.category.id").value(aliceCategory.getId()));
+            var update = mvc.perform(put("/api/" + resource + "/" + id).header("Authorization", aliceToken).contentType("application/json").content(body));
+            if (resource.equals("transactions")) update.andExpect(status().isOk()).andExpect(jsonPath("$.category.archived").value(true));
+            else update.andExpect(status().isBadRequest());
+        }
+        Category second = category(alice, "Second");
+        Transaction other = transaction(alice, second);
+        Budget otherBudget = budget(alice, second);
+        mvc.perform(put("/api/transactions/" + other.getId()).header("Authorization", aliceToken)
+                        .contentType("application/json").content(transactionBody(aliceCategory.getId())))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put("/api/budgets/" + otherBudget.getId()).header("Authorization", aliceToken)
+                        .contentType("application/json").content(budgetBody(aliceCategory.getId())))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/dashboard").header("Authorization", aliceToken)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentBalance").value(-35));
+        mvc.perform(get("/api/analytics?months=12").header("Authorization", aliceToken)).andExpect(status().isOk());
+        assertEquals(4, transactions.count());
+        assertEquals(4, budgets.count());
+    }
+
+    @Test
+    void customCategoryCanBeRenamedButReferencedTypeCannotChange() throws Exception {
+        mvc.perform(put("/api/categories/" + aliceCategory.getId()).header("Authorization", aliceToken)
+                        .contentType("application/json").content("{\"name\":\"  Groceries  \",\"type\":\"EXPENSE\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Groceries"));
+        mvc.perform(put("/api/categories/" + aliceCategory.getId()).header("Authorization", aliceToken)
+                        .contentType("application/json").content("{\"name\":\"Changed\",\"type\":\"INCOME\"}"))
+                .andExpect(status().isConflict());
+        Category unused = category(alice, "Unused");
+        mvc.perform(put("/api/categories/" + unused.getId()).header("Authorization", aliceToken)
+                        .contentType("application/json").content("{\"name\":\"Freelance\",\"type\":\"INCOME\",\"default\":true,\"archived\":true}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.type").value("INCOME"))
+                .andExpect(jsonPath("$.default").value(false)).andExpect(jsonPath("$.archived").value(false));
+        mvc.perform(put("/api/categories/" + unused.getId()).header("Authorization", aliceToken)
+                        .contentType("application/json").content("{\"name\":\" \",\"type\":\"INCOME\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void mismatchedCategoryTypeIsRejectedWithoutChangingStoredTransaction() throws Exception {
+        Category incomeCategory = category(alice, "Salary");
+        incomeCategory.setType(TransactionType.INCOME);
+        categories.save(incomeCategory);
+        String expenseWithIncomeCategory = transactionBody(incomeCategory.getId());
+        long count = transactions.count();
+        mvc.perform(post("/api/transactions").header("Authorization", aliceToken)
+                        .contentType("application/json").content(expenseWithIncomeCategory))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Category type must match transaction type"));
+        mvc.perform(put("/api/transactions/" + aliceTransaction.getId()).header("Authorization", aliceToken)
+                        .contentType("application/json").content(expenseWithIncomeCategory))
+                .andExpect(status().isBadRequest());
+        assertEquals(count, transactions.count());
+        Transaction unchanged = transactions.findById(aliceTransaction.getId()).orElseThrow();
+        assertEquals(aliceCategory.getId(), unchanged.getCategory().getId());
+        assertEquals(TransactionType.EXPENSE, unchanged.getType());
+        assertEquals(0, new BigDecimal("10").compareTo(unchanged.getAmount()));
+
+        String incomeWithExpenseCategory = transactionBody(aliceCategory.getId()).replace("EXPENSE", "INCOME");
+        mvc.perform(post("/api/transactions").header("Authorization", aliceToken)
+                        .contentType("application/json").content(incomeWithExpenseCategory))
+                .andExpect(status().isBadRequest());
+
+        String validIncome = expenseWithIncomeCategory.replace("EXPENSE", "INCOME");
+        mvc.perform(post("/api/transactions").header("Authorization", aliceToken)
+                        .contentType("application/json").content(validIncome))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.type").value("INCOME"));
+        mvc.perform(put("/api/transactions/" + aliceTransaction.getId()).header("Authorization", aliceToken)
+                        .contentType("application/json").content(validIncome))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.type").value("INCOME"))
+                .andExpect(jsonPath("$.category.id").value(incomeCategory.getId()));
     }
 
     @Test

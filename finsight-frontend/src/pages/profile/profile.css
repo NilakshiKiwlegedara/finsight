@@ -1,0 +1,7 @@
+.profile-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.profile-grid .ant-card { border-color: #e8eff5; border-radius: 11px; }
+.profile-grid .ant-card-head-title { color: #12243f; }
+.profile-grid .ant-descriptions-item-content { overflow-wrap: anywhere; }
+.profile-note { display: block; margin-top: 8px; color: #63736a; font-size: 13px; }
+.profile-error { margin-bottom: 18px; }
+@media (max-width: 760px) { .profile-grid { grid-template-columns: 1fr; } }

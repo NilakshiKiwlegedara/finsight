@@ -1,0 +1,26 @@
+# Local configuration and secrets (examples are safe to commit)
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.*.example
+**/application-local.properties
+**/application-local.yml
+**/application-local.yaml
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.dump
+*.backup
+
+# Build outputs, local tooling, and deployment credentials
+**/node_modules/
+**/dist/
+**/target/
+**/.vercel/
+**/.idea/
+**/.vscode/
+**/*.log
+.DS_Store
+Thumbs.db

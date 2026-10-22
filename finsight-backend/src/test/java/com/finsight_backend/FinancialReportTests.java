@@ -26,7 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {
@@ -62,6 +62,72 @@ class FinancialReportTests {
         token = "Bearer " + jwt.generateToken(alice.getEmail());
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean(FilterChainProxy.class)).build();
+    }
+
+    @Test
+    void twoMonthAnalyticsProvidesPreviousCompletedMonthAcrossYearBoundary() throws Exception {
+        transaction(alice, salary, TransactionType.INCOME, "100.00", "2025-12-01");
+        transaction(alice, food, TransactionType.EXPENSE, "25.00", "2025-12-31");
+        transaction(alice, salary, TransactionType.INCOME, "999.00", "2025-11-30");
+        transaction(alice, salary, TransactionType.INCOME, "500.00", "2026-01-01");
+        transaction(bob, bobFood, TransactionType.EXPENSE, "9000.00", "2025-12-15");
+        mvc.perform(get("/api/analytics?months=2").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.startMonth").value("2025-12"))
+                .andExpect(jsonPath("$.endMonth").value("2026-01"))
+                .andExpect(jsonPath("$.monthlyTrends.length()").value(2))
+                .andExpect(jsonPath("$.monthlyTrends[0].month").value("2025-12"))
+                .andExpect(jsonPath("$.monthlyTrends[0].income").value(100))
+                .andExpect(jsonPath("$.monthlyTrends[0].expenses").value(25))
+                .andExpect(jsonPath("$.monthlyTrends[0].netAmount").value(75))
+                .andExpect(jsonPath("$.monthlyTrends[1].income").value(500));
+    }
+
+    @Test
+    void monthlyTotalsExcludeOtherMonthsAndAllowExpensesBeyondIncome() throws Exception {
+        transaction(alice, salary, TransactionType.INCOME, "5000.00", "2025-12-15");
+        transaction(alice, food, TransactionType.EXPENSE, "200.00", "2025-12-16");
+        transaction(alice, salary, TransactionType.INCOME, "100.00", "2026-01-15");
+        dashboard().andExpect(jsonPath("$.monthlyIncome").value(100))
+                .andExpect(jsonPath("$.monthlyExpenses").value(0));
+        String expense = "{\"amount\":100,\"type\":\"EXPENSE\",\"date\":\"2026-01-15\",\"category\":{\"id\":" + food.getId() + "}}";
+        mvc.perform(post("/api/transactions").header("Authorization", token)
+                        .contentType("application/json").content(expense)).andExpect(status().isOk());
+        dashboard().andExpect(jsonPath("$.monthlyIncome").value(100))
+                .andExpect(jsonPath("$.monthlyExpenses").value(100));
+        mvc.perform(post("/api/transactions").header("Authorization", token)
+                        .contentType("application/json").content(expense.replace("100", "25")))
+                .andExpect(status().isOk());
+        dashboard().andExpect(jsonPath("$.monthlyIncome").value(100))
+                .andExpect(jsonPath("$.monthlyExpenses").value(125))
+                .andExpect(jsonPath("$.currentBalance").value(4775));
+    }
+
+    @Test
+    void transactionWritesImmediatelyUpdateDashboardAndBudgetTotals() throws Exception {
+        budget(alice, food, "500.00", 1, 2026);
+        String income = "{\"amount\":1000,\"type\":\"INCOME\",\"date\":\"2026-01-15\",\"category\":{\"id\":" + salary.getId() + "}}";
+        mvc.perform(post("/api/transactions").header("Authorization", token)
+                .contentType("application/json").content(income)).andExpect(status().isOk());
+        String expense = "{\"amount\":125,\"type\":\"EXPENSE\",\"date\":\"2026-01-15\",\"description\":\"Lunch\",\"category\":{\"id\":" + food.getId() + "}}";
+        String response = mvc.perform(post("/api/transactions").header("Authorization", token)
+                        .contentType("application/json").content(expense)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        long id = ((Number) com.jayway.jsonpath.JsonPath.read(response, "$.id")).longValue();
+        dashboard().andExpect(jsonPath("$.monthlyIncome").value(1000))
+                .andExpect(jsonPath("$.monthlyExpenses").value(125))
+                .andExpect(jsonPath("$.currentBalance").value(875))
+                .andExpect(jsonPath("$.budgetOverview[0].amountSpent").value(125))
+                .andExpect(jsonPath("$.budgetOverview[0].percentageUsed").value(25));
+        mvc.perform(put("/api/transactions/" + id).header("Authorization", token)
+                .contentType("application/json").content(expense.replace("125", "250"))).andExpect(status().isOk());
+        dashboard().andExpect(jsonPath("$.monthlyExpenses").value(250))
+                .andExpect(jsonPath("$.currentBalance").value(750))
+                .andExpect(jsonPath("$.budgetOverview[0].percentageUsed").value(50));
+        mvc.perform(delete("/api/transactions/" + id).header("Authorization", token)).andExpect(status().isOk());
+        dashboard().andExpect(jsonPath("$.monthlyExpenses").value(0))
+                .andExpect(jsonPath("$.currentBalance").value(1000))
+                .andExpect(jsonPath("$.budgetOverview[0].amountSpent").value(0))
+                .andExpect(jsonPath("$.recentTransactions.length()").value(1));
     }
 
     @Test

@@ -22,6 +22,12 @@ public class Category {
     @Column(name = "is_default", nullable = false)
     private boolean isDefault = false;
 
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean archived = false;
+
+    public boolean isArchived() { return archived; }
+    public void setArchived(boolean archived) { this.archived = archived; }
+
 
     // Nullable only to retain legacy rows; API writes always set the current user.
     @ManyToOne(fetch = FetchType.LAZY)

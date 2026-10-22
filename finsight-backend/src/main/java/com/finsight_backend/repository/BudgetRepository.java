@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Optional;
 
 public interface BudgetRepository extends JpaRepository<Budget, Long> {
+    boolean existsByCategoryId(Long categoryId);
     List<Budget> findAllByUserId(Long userId);
     Optional<Budget> findByIdAndUserId(Long id, Long userId);
 

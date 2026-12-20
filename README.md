@@ -1,6 +1,18 @@
 # FinSight
 
-A personal finance dashboard for understanding income, expenses, category budgets, and monthly financial trends. Built as a learning and portfolio project with real, user-owned data.
+A student finance dashboard for tracking expenses, managing category budgets and planning daily spending between allowance payments.
+
+[Step-by-step demo](docs/web-walkthrough.md) · [Automated checks](.github/workflows/checks.yml)
+
+![FinSight with sample data](docs/screenshots/dashboard.png)
+
+## Try the allowance planner
+
+On the dashboard, choose **Plan my spending**. Enter the next allowance date, unpaid bills and savings still included in the balance. With LKR 18,000 available, LKR 5,000 in unpaid bills and LKR 3,000 reserved for savings, a 20-day plan gives LKR 500 per day.
+
+The planner uses the all-time transaction balance and counts today through the day before the next allowance. It rounds down to cents and shows a shortfall if reserves exceed the balance. After paying a bill, reduce the unpaid amount in the plan to avoid counting it twice. Each account can save one plan and one optional savings goal. Update the saved amount manually to track progress.
+
+Run the calculation tests from `finsight-frontend` with `node --experimental-strip-types --test tests/allowance.test.mjs`.
 
 ## Features
 
@@ -111,24 +123,13 @@ Build output is `finsight-frontend/dist`. Use `npm run preview` only for local p
 | `GET/POST /api/categories`, `PUT /api/categories/{id}`, `PATCH /api/categories/{id}/archive` | Category management |
 | `GET /api/dashboard` | Current reporting month dashboard |
 | `GET /api/analytics?months=3` | Period analytics (API supports 1–24 months) |
+| `GET, PUT, DELETE /api/allowance` | Read, save or clear your plan and goal |
 | `GET /actuator/health` | Public operational status only, no component details |
 
 Category listing defaults to active categories; `?includeArchived=true` supports the management page. Budgets require an active Expense category even on edit. Transaction edits may retain their existing archived category. Reported money is LKR with two-decimal presentation; the deployment timezone defaults to Asia/Colombo.
 
-## Screenshots
-
-Add screenshots of your own demo account (no personal financial data) under `docs/screenshots/` before publishing your portfolio. These are placeholders, not claims that screenshots are already supplied.
-
-| View | Suggested file |
-| --- | --- |
-| Dashboard | `docs/screenshots/dashboard.png` |
-| Transactions | `docs/screenshots/transactions.png` |
-| Budgets | `docs/screenshots/budgets.png` |
-| Analytics | `docs/screenshots/analytics.png` |
-| Categories / Profile | `docs/screenshots/categories.png`, `profile.png` |
-
 ## Scope and limitations
 
-This is a portfolio foundation, not a bank-grade financial service. Transaction lists currently load the user's full history and filter/page in the browser. JWTs have no server-side revocation or refresh flow. Public registration/login need host-level abuse/rate controls before broad public use. Schema changes are reviewed and applied manually; there is no automatic migration framework. Free hosts have sleeping services and quotas. No savings balance or carry-forward is implemented.
+This is a portfolio foundation, not a bank-grade financial service. Transaction lists currently load the user's full history and filter/page in the browser. JWTs have no server-side revocation or refresh flow. Public registration/login need host-level abuse/rate controls before broad public use. Schema changes are reviewed and applied manually; there is no automatic migration framework. Free hosts have sleeping services and quotas. Savings are a planning reserve only. There is no automatic rollover.
 
 See [DEPLOYMENT.md](DEPLOYMENT.md) for deployment steps and [docs/RELEASE_REVIEW.md](docs/RELEASE_REVIEW.md) for the release audit and Git inventory.

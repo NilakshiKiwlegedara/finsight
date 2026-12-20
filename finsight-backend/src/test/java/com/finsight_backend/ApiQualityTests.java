@@ -297,4 +297,25 @@ class ApiQualityTests {
                 .andExpect(jsonPath("$.timestamp").isString()).andExpect(jsonPath("$.errors").isMap())
                 .andExpect(jsonPath("$.trace").doesNotExist()).andExpect(jsonPath("$.exception").doesNotExist());
     }
+    @Test
+    void allowanceIsPrivateAndEditable() throws Exception {
+        var url = "/api/allowance";
+        String body = """
+            {"next":"2099-01-01","bills":500,"savings":250,"target":1000,"goal":"Laptop"}
+            """;
+        mvc.perform(get(url)).andExpect(status().isUnauthorized());
+        mvc.perform(put(url).header("Authorization",token).contentType("application/json")
+            .content(body.replace("500","-1"))).andExpect(status().isBadRequest());
+        mvc.perform(put(url).header("Authorization",token).contentType("application/json").content(body))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.userId").doesNotExist());
+        register("bob@example.test").andExpect(status().isOk());
+        var bob = "Bearer " + jwt.generateToken("bob@example.test");
+        mvc.perform(get(url).header("Authorization",bob)).andExpect(status().isNoContent());
+        mvc.perform(delete(url).header("Authorization",bob)).andExpect(status().isNoContent());
+        mvc.perform(get(url).header("Authorization",token)).andExpect(jsonPath("$.goal").value("Laptop"));
+        mvc.perform(put(url).header("Authorization",token).contentType("application/json")
+            .content(body.replace("Laptop","Books"))).andExpect(jsonPath("$.goal").value("Books"));
+        mvc.perform(delete(url).header("Authorization",token)).andExpect(status().isNoContent());
+        mvc.perform(get(url).header("Authorization",token)).andExpect(status().isNoContent());
+    }
 }

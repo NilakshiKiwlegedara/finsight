@@ -36,4 +36,12 @@ CREATE TABLE budgets (
 CREATE INDEX transactions_user_date_idx ON transactions(user_id, date DESC, id DESC);
 CREATE INDEX budgets_user_period_idx ON budgets(user_id, year, month);
 CREATE INDEX categories_user_idx ON categories(user_id);
+CREATE TABLE allowance_plans (
+    user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    next_date DATE NOT NULL,
+    bills NUMERIC(12,2) NOT NULL CHECK (bills >= 0),
+    savings NUMERIC(12,2) NOT NULL CHECK (savings >= 0),
+    target NUMERIC(12,2) NOT NULL CHECK (target >= 0),
+    goal VARCHAR(60) NOT NULL
+);
 COMMIT;

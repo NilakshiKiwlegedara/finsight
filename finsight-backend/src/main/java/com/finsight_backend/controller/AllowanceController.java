@@ -26,8 +26,15 @@ public class AllowanceController {
         @NotNull @PositiveOrZero @Digits(integer=9, fraction=2) BigDecimal bills,
         @NotNull @PositiveOrZero @Digits(integer=9, fraction=2) BigDecimal savings,
         @NotNull @PositiveOrZero @Digits(integer=9, fraction=2) BigDecimal target,
-        @NotNull @Size(max=60) String goal
-    ) {}
+        @NotNull @Size(max=60) String goal,
+        AllowancePlan.Source balanceSource,
+        @PositiveOrZero @Digits(integer=9, fraction=2) BigDecimal customBalance
+    ) {
+        @AssertTrue(message="Provide an available amount for a custom balance")
+        public boolean isBalanceValid() {
+            return balanceSource != AllowancePlan.Source.CUSTOM || customBalance != null;
+        }
+    }
 
     @GetMapping
     public ResponseEntity<AllowancePlan> read() {
@@ -39,6 +46,8 @@ public class AllowanceController {
     public AllowancePlan save(@Valid @RequestBody Input input) {
         var plan = new AllowancePlan();
         plan.userId = current.getCurrentUser().getId();
+        plan.balanceSource = input.balanceSource() == null ? AllowancePlan.Source.ALL_TIME : input.balanceSource();
+        plan.customBalance = plan.balanceSource == AllowancePlan.Source.CUSTOM ? input.customBalance() : null;
         plan.next = input.next();
         plan.bills = input.bills();
         plan.savings = input.savings();

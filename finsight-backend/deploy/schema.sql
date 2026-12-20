@@ -38,6 +38,8 @@ CREATE INDEX budgets_user_period_idx ON budgets(user_id, year, month);
 CREATE INDEX categories_user_idx ON categories(user_id);
 CREATE TABLE allowance_plans (
     user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    balance_source VARCHAR(16),
+    custom_balance NUMERIC(12,2),
     next_date DATE NOT NULL,
     bills NUMERIC(12,2) NOT NULL CHECK (bills >= 0),
     savings NUMERIC(12,2) NOT NULL CHECK (savings >= 0),

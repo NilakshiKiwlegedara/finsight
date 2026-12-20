@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Button, Card, DatePicker, Form, InputNumber, Modal, Space, Input, Progress, Popconfirm } from 'antd'
+import { Button, Card, DatePicker, Form, InputNumber, Modal, Space, Input, Progress, Popconfirm, Select } from 'antd'
 import dayjs from 'dayjs'
 import { calculatePlan, localDay, type Plan } from '../../utils/allowance'
 import { formatCurrency, formatDate } from '../../utils/format'
 
 import { api } from '../../services/api'
 
-type SavedPlan = Plan & { target: number; goal: string }
+type SavedPlan = Plan & { target: number; goal: string; balanceSource: "MONTH" | "ALL_TIME" | "CUSTOM"; customBalance: number | null }
 
-export default function AllowancePlanner({ balance }: { balance: number }) {
+export default function AllowancePlanner({ monthly, allTime }: { monthly: number; allTime: number }) {
   const [plan, setPlan] = useState<SavedPlan | null>(null)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
@@ -25,6 +25,8 @@ export default function AllowancePlanner({ balance }: { balance: number }) {
     const timer = window.setInterval(() => setToday(localDay()), 30000)
     return () => { controller.abort(); window.clearInterval(timer) }
   }, [])
+  const source = plan ? plan.balanceSource ?? 'ALL_TIME' : 'MONTH'
+  const balance = source === 'MONTH' ? monthly : source === 'CUSTOM' ? plan?.customBalance ?? 0 : allTime
   const result = plan && calculatePlan(balance, plan, today)
   async function save(value: SavedPlan | null) {
     setSaving(true)
@@ -46,7 +48,7 @@ export default function AllowancePlanner({ balance }: { balance: number }) {
           <div style={{fontSize:22, fontWeight:700, color:result.shortfall ? '#a53826' : '#103f32'}}>
             {result.shortfall ? formatCurrency(result.shortfall) + ' shortfall' : formatCurrency(result.daily) + ' per day'}
           </div>
-          <div>{result.days} {result.days === 1 ? 'day' : 'days'} until {formatDate(plan.next)} · Balance {formatCurrency(balance)}</div>
+          <div>{result.days} {result.days === 1 ? 'day' : 'days'} until {formatDate(plan.next)} · {source === 'MONTH' ? 'This month' : source === 'CUSTOM' ? 'Custom (manual)' : 'All time'} {formatCurrency(balance)}</div>
           <div>Unpaid bills {formatCurrency(plan.bills)} · Savings set aside {formatCurrency(plan.savings)}</div>
           <small>Estimate includes today. Update unpaid bills after recording a payment.</small>
         </> : <div>{plan ? 'Your plan has ended. Choose your next allowance date.' : 'See how much you can spend each day after bills and savings.'}</div>}
@@ -63,9 +65,23 @@ export default function AllowancePlanner({ balance }: { balance: number }) {
       {plan.savings >= plan.target ? 'Target reached' : formatCurrency(plan.target - plan.savings) + ' to go'}
     </div>}
     <Modal closable={!saving} mask={{closable:!saving}} keyboard={!saving} title="Plan until your next allowance" open={open} destroyOnHidden footer={null} onCancel={() => { setOpen(false); setError(false) }}>
-      <p>All-time balance: {formatCurrency(balance)}. Enter only amounts still in this balance. The estimate includes today and excludes allowance day.</p>
-      <Form layout="vertical" initialValues={{next: plan && result ? dayjs(plan.next) : undefined, bills:plan?.bills ?? 0, savings:plan?.savings ?? 0, goal:plan?.goal ?? '', target:plan?.target ?? 0}}
-        onFinish={values => save({next: values.next.format('YYYY-MM-DD'), bills:values.bills, savings:values.savings, goal:values.goal.trim(), target:values.target})}>
+      <p>Enter only bills and savings still included in your chosen balance. The estimate includes today and excludes allowance day.</p>
+      <Form layout="vertical" initialValues={{balanceSource:source, customBalance:plan?.customBalance, next: plan && result ? dayjs(plan.next) : undefined, bills:plan?.bills ?? 0, savings:plan?.savings ?? 0, goal:plan?.goal ?? '', target:plan?.target ?? 0}}
+        onFinish={values => save({balanceSource:values.balanceSource, customBalance:values.balanceSource === 'CUSTOM' ? values.customBalance : null, next: values.next.format('YYYY-MM-DD'), bills:values.bills, savings:values.savings, goal:values.goal.trim(), target:values.target})}>
+        <Form.Item name="balanceSource" label="Balance to use">
+          <Select options={[
+            {value:'MONTH',label:'This month · '+formatCurrency(monthly)},
+            {value:'ALL_TIME',label:'All time · '+formatCurrency(allTime)},
+            {value:'CUSTOM',label:'Custom available balance'},
+          ]} />
+        </Form.Item>
+        <Form.Item noStyle shouldUpdate={(a,b) => a.balanceSource !== b.balanceSource}>
+          {({getFieldValue}) => getFieldValue('balanceSource') === 'CUSTOM'
+            ? <Form.Item name="customBalance" label="Available amount (LKR)" extra="Fixed amount. Update it manually when you spend." rules={[{required:true,type:'number',min:0,max:999999999,message:'Enter an amount from 0 to 999,999,999.'}]}>
+                <InputNumber min={0} precision={2} style={{width:'100%'}} />
+              </Form.Item>
+            : <p>{getFieldValue('balanceSource') === 'ALL_TIME' ? 'Includes income and expenses from all months.' : 'Income minus expenses this calendar month. Resets on the first of each month.'}</p>}
+        </Form.Item>
         <Form.Item label="Next allowance date" name="next" rules={[{required:true,message:'Choose a future date.'}, {validator:(_, date) => !date || date.isAfter(dayjs(),'day') ? Promise.resolve() : Promise.reject(new Error('Choose a date after today.'))}]}>
           <DatePicker onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }} style={{width:'100%'}} disabledDate={date => !date.isAfter(dayjs(),'day')} />
         </Form.Item>

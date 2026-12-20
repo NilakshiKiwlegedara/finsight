@@ -10,7 +10,7 @@ A student finance dashboard for tracking expenses, managing category budgets and
 
 On the dashboard, choose **Plan my spending**. Enter the next allowance date, unpaid bills and savings still included in the balance. With LKR 18,000 available, LKR 5,000 in unpaid bills and LKR 3,000 reserved for savings, a 20-day plan gives LKR 500 per day.
 
-The planner uses the all-time transaction balance and counts today through the day before the next allowance. It rounds down to cents and shows a shortfall if reserves exceed the balance. After paying a bill, reduce the unpaid amount in the plan to avoid counting it twice. Each account can save one plan and one optional savings goal. Update the saved amount manually to track progress.
+New plans use income minus expenses for the current calendar month. Choose all-time to include previous months, or custom for a fixed amount you update manually. Existing plans keep the all-time calculation. The planner counts today through the day before the next allowance. It rounds down to cents and shows a shortfall if reserves exceed the balance. After paying a bill, reduce the unpaid amount in the plan to avoid counting it twice. Each account can save one plan and one optional savings goal. Update the saved amount manually to track progress.
 
 Run the calculation tests from `finsight-frontend` with `node --experimental-strip-types --test tests/allowance.test.mjs`.
 

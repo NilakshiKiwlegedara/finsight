@@ -309,6 +309,13 @@ class ApiQualityTests {
         mvc.perform(put(url).header("Authorization",token).contentType("application/json").content(body))
             .andExpect(status().isOk()).andExpect(jsonPath("$.userId").doesNotExist());
         register("bob@example.test").andExpect(status().isOk());
+        mvc.perform(get(url).header("Authorization",token)).andExpect(jsonPath("$.balanceSource").value("ALL_TIME"));
+        String custom = body.replace("{", "{\"balanceSource\":\"CUSTOM\",");
+        mvc.perform(put(url).header("Authorization",token).contentType("application/json").content(custom))
+            .andExpect(status().isBadRequest());
+        mvc.perform(put(url).header("Authorization",token).contentType("application/json")
+            .content(custom.replace("{", "{\"customBalance\":125.50,"))).andExpect(status().isOk());
+        mvc.perform(get(url).header("Authorization",token)).andExpect(jsonPath("$.customBalance").value(125.5));
         var bob = "Bearer " + jwt.generateToken("bob@example.test");
         mvc.perform(get(url).header("Authorization",bob)).andExpect(status().isNoContent());
         mvc.perform(delete(url).header("Authorization",bob)).andExpect(status().isNoContent());
